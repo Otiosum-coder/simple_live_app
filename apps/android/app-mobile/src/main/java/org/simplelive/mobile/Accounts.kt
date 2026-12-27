@@ -69,8 +69,11 @@ private fun snapshotLabel(snapshot: AccountSnapshot): String = when (snapshot.st
 private class AccountPanel(private val app: MobileApp) {
     private val requests = RequestSlot()
     private val main = Handler(Looper.getMainLooper())
-    private val poll = Runnable { checkCode() }
     private var resumed = false
+    private var pollOnResume = false
+    private val poll = Runnable {
+        if (resumed) checkCode() else pollOnResume = true
+    }
     private val active get() = resumed && app.session == null
 
     var snapshots by mutableStateOf(AccountStore.snapshots())
@@ -99,13 +102,18 @@ private class AccountPanel(private val app: MobileApp) {
         resumed = true
         AccountStore.addListener(listener)
         AccountStore.retryPending(app)
+        if (pollOnResume) {
+            pollOnResume = false
+            checkCode()
+        }
     }
 
-    fun pause() {
+    fun pause(keepQr: Boolean = false) {
         resumed = false
         AccountStore.removeListener(listener)
         prompt = null
-        finish("")
+        // 切去扫码时保留会话，取消进行中的轮询会让二维码失效。
+        if (!keepQr || qrCode == null) finish("")
     }
 
     private fun submit(message: String, work: () -> Unit) {
@@ -117,6 +125,7 @@ private class AccountPanel(private val app: MobileApp) {
 
     private fun finish(message: String) {
         main.removeCallbacks(poll)
+        pollOnResume = false
         requests.cancel()
         qrCode?.clear()
         qrCode = null
@@ -231,7 +240,7 @@ private class AccountPanel(private val app: MobileApp) {
             work = { req -> AccountStore.pollQr(app, req, current.session, site) },
             failed = ::failed,
         ) { result ->
-            if (!active || current !== qrCode) return@run
+            if (current !== qrCode) return@run
             when (result) {
                 QrPollStatus.WAITING, QrPollStatus.SCANNED -> {
                     if (result == QrPollStatus.SCANNED) status = "已扫码，请在手机上确认登录"
@@ -272,7 +281,7 @@ internal fun Accounts(app: MobileApp, back: () -> Unit) {
     DisposableEffect(lifecycle, account) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) account.resume()
-            if (event == Lifecycle.Event.ON_PAUSE) account.pause()
+            if (event == Lifecycle.Event.ON_PAUSE) account.pause(keepQr = true)
         }
         lifecycle.addObserver(observer)
         onDispose {

@@ -55,4 +55,9 @@ class LibraryTest {
         assertEquals(1_000L, nextFollowAutoUpdateDelayMs(10_000L, nowMs = 10_000L + intervalMs + 30_000L, intervalMs = intervalMs))
         assertEquals(intervalMs, nextFollowAutoUpdateDelayMs(50_000L, nowMs = 10_000L, intervalMs = intervalMs))
     }
+
+    @Test fun expiredFollowStatusWaitsForRateLimitBeforeAutoRefresh() {
+        assertEquals(45_000L, nextFollowAutoUpdateDelayMs(0L, 75_000L, 60_000L, limitedUntilMs = 120_000L))
+        assertEquals(1_000L, nextFollowAutoUpdateDelayMs(0L, 120_000L, 60_000L, limitedUntilMs = 120_000L))
+    }
 }

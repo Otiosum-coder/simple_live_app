@@ -91,10 +91,12 @@ internal fun shouldReuseFollowStatus(updatedAtMs: Long, nowMs: Long, autoUpdateI
 }
 
 /** 计算距下一次自动更新的剩余等待时长，后台切回且缓存未过期时按剩余时间继续计时。 */
-internal fun nextFollowAutoUpdateDelayMs(oldestUpdatedAtMs: Long?, nowMs: Long, intervalMs: Long): Long {
-    if (oldestUpdatedAtMs == null) return intervalMs
-    val elapsed = (nowMs - oldestUpdatedAtMs).coerceAtLeast(0L)
-    return (intervalMs - elapsed).coerceIn(1_000L, intervalMs)
+internal fun nextFollowAutoUpdateDelayMs(
+    oldestUpdatedAtMs: Long?, nowMs: Long, intervalMs: Long, limitedUntilMs: Long = 0L,
+): Long {
+    val elapsed = oldestUpdatedAtMs?.let { nowMs - it } ?: 0L
+    val delayMs = (intervalMs - elapsed).coerceIn(1_000L, intervalMs)
+    return maxOf(delayMs, limitedUntilMs - nowMs)
 }
 private class RecentFollows {
     val rows = mutableMapOf<String, RecentStatus>()
@@ -184,7 +186,7 @@ internal class FollowFeed(
     internal fun nextAutoUpdateDelayMs(nowMs: Long = SystemClock.elapsedRealtime()): Long? {
         val intervalMs = autoUpdateIntervalMs() ?: return null
         val oldestUpdatedAt = rooms.mapNotNull { recent.rows[it.memberId]?.updatedAt }.minOrNull()
-        return nextFollowAutoUpdateDelayMs(oldestUpdatedAt, nowMs, intervalMs)
+        return nextFollowAutoUpdateDelayMs(oldestUpdatedAt, nowMs, intervalMs, recent.limitedUntil)
     }
 
     private fun load(reuseRecent: Boolean) {

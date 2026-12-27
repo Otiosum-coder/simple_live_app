@@ -1,5 +1,6 @@
 package org.simplelive.mobile
 
+import android.content.Intent
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -427,6 +428,18 @@ class AccountFlowTest {
             inst.runOnMainSync {
                 assertNull(findWebView(host.window.decorView))
                 assertEquals(0, host.window.attributes.flags and FLAG_SECURE)
+            }
+            if (site == "bilibili") {
+                // 用空白页面模拟切去扫码，跨过一次轮询再返回。
+                val monitor = inst.addMonitor(ComponentActivity::class.java.name, null, false)
+                inst.runOnMainSync { host.startActivity(Intent(host, ComponentActivity::class.java)) }
+                val scanner = checkNotNull(inst.waitForMonitorWithTimeout(monitor, 8_000L))
+                try {
+                    SystemClock.sleep(3_300)
+                } finally {
+                    inst.runOnMainSync { scanner.finish() }
+                }
+                ui.waitFor("${name}扫码登录")
             }
             ui.tap("取消")
             ui.waitGone("${name}扫码登录")
