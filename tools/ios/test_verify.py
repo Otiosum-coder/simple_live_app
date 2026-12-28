@@ -48,6 +48,8 @@ def build_ipa(
     executable_name="Simple Live",
     version_name="1.1.0",
     version_code="10100",
+    sdk_name="iphoneos26.5",
+    minimum_os="17.0",
     macho=None,
     signed=False,
     profile=False,
@@ -65,6 +67,8 @@ def build_ipa(
         "CFBundleExecutable": executable_name,
         "CFBundleShortVersionString": version_name,
         "CFBundleVersion": version_code,
+        "DTSDKName": sdk_name,
+        "MinimumOSVersion": minimum_os,
     }
     build_info = {
         "schema": 1,
@@ -134,6 +138,25 @@ class VerifyIosTests(unittest.TestCase):
             build_ipa(fat_ipa, macho=fat_macho([(0x01000007, x86_64_macho()), (0x0100000C, arm64_macho())]))
             fat_report = self._run_verify(fat_ipa, root, require_unsigned=True)
             self.assertIn("arm64", fat_report["macho"]["arches"])
+
+    def test_release_target_requires_modern_device_sdk_and_ios_17(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._make_root(tmp)
+            ipa = Path(tmp) / "release.ipa"
+            for sdk in ("iphoneos26.0", "iphoneos27.1"):
+                with self.subTest(sdk=sdk):
+                    build_ipa(ipa, sdk_name=sdk)
+                    self._run_verify(ipa, root, require_release_target=True)
+
+            for sdk, minimum_os, field in (
+                ("iphoneos18.5", "17.0", "DTSDKName"),
+                ("iphonesimulator26.0", "17.0", "DTSDKName"),
+                ("iphoneos26.5", "18.0", "MinimumOSVersion"),
+            ):
+                with self.subTest(sdk=sdk, minimum_os=minimum_os):
+                    build_ipa(ipa, sdk_name=sdk, minimum_os=minimum_os)
+                    with self.assertRaisesRegex(ValueError, field):
+                        self._run_verify(ipa, root, require_release_target=True)
 
     def test_rejects_signed_profile_demo_and_unexpected_paths(self):
         with tempfile.TemporaryDirectory() as tmp:

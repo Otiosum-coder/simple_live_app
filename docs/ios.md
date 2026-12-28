@@ -12,7 +12,7 @@ iOS 工程位于 [apps/ios/](../apps/ios/)，使用纯原生 SwiftUI 与 Apple �
 
 ## 环境要求（macOS）
 
-- Apple Silicon Mac 与完整 Xcode（建议 Xcode 27.1+ / iOS 27.1+ SDK 以支持 iPhone Duo API，首次安装后需执行 `sudo xcodebuild -runFirstLaunch` 与 `sudo xcodebuild -license accept`）
+- Apple Silicon Mac 与完整 Xcode。发布 IPA 需要 Xcode 26+ 和 iOS 26+ SDK，最低部署目标仍为 iOS 17.0。使用 iPhone Duo API 需 Xcode 27.1+ 和 iOS 27.1+ SDK。首次安装后需执行 `sudo xcodebuild -runFirstLaunch` 与 `sudo xcodebuild -license accept`。
 - [rust-toolchain.toml](../rust-toolchain.toml) 固定的 Rust 工具链及 iOS 目标：`aarch64-apple-ios`、`aarch64-apple-ios-sim`（可选 `x86_64-apple-ios`）
 - `xcodegen`、`python3`（3.11+，用于许可收集脚本）、`ffmpeg`（仅 Debug 调试样片需要）
 
@@ -32,10 +32,12 @@ sh tools/ios/build.sh --profile release --targets device --require-docs \
   --version 1.1.0 --ipa target/ios-dist/simple_live-1.1.0-ios-nosign.ipa
 python3 -X utf8 tools/ios/verify.py \
   --ipa target/ios-dist/simple_live-1.1.0-ios-nosign.ipa \
-  --expected-version 1.1.0 --require-unsigned --require-build-info
+  --expected-version 1.1.0 --require-release-target --require-unsigned --require-build-info
 ```
 
-离线校验工具单测可在任意系统（Windows/Linux/macOS）直接运行：`python3 -B -X utf8 tools/ios/test_verify.py`。GitHub Actions 通过 [.github/workflows/build-ios.yml](../.github/workflows/build-ios.yml)（固定 `macos-15` runner）构建并校验未签名 IPA，供统一发布工作流收集发布。
+GitHub Actions 的 [iOS 构建工作流](../.github/workflows/build-ios.yml) 在 `macos-26` 上通过 `DEVELOPER_DIR` 选择 Xcode 26.6。构建前检查 Xcode 与真机 SDK 版本，打包后通过 `--require-release-target` 核对 IPA 中的 `DTSDKName` 和 `MinimumOSVersion`。这样原生 SwiftUI 标签栏可在 iOS 26 及更高版本上使用 Liquid Glass，同时保留对 iOS 17 的支持。
+
+在 Windows、Linux 或 macOS 上运行 `python3 -B -X utf8 tools/ios/test_verify.py` 即可离线测试校验工具。
 
 生成产物与 XCFramework 均位于 `target/ios/`，不提交进 Git。
 
