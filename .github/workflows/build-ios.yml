@@ -16,8 +16,10 @@ permissions:
 jobs:
   build:
     name: iOS (arm64 nosign IPA)
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -31,7 +33,13 @@ jobs:
           TARGET_VERSION: ${{ inputs.version }}
         run: |
           python3 -c "import os, tomllib; v = tomllib.load(open('Cargo.toml', 'rb'))['workspace']['package']['version']; base = os.environ['TARGET_VERSION'].split('-', 1)[0]; assert base == v, f'{base} != {v}'"
-          xcodebuild -version
+          xcode_version="$(xcodebuild -version | awk '/^Xcode / {print $2}')"
+          sdk_version="$(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "Xcode $xcode_version / iOS SDK $sdk_version"
+          if [[ ${xcode_version%%.*} -lt 26 || ${sdk_version%%.*} -lt 26 ]]; then
+            echo "::error::发布 IPA 需要 Xcode 26 和 iOS 26 SDK 或更高版本"
+            exit 1
+          fi
           rustup show active-toolchain
           rustup target add aarch64-apple-ios
           rustup component add rust-docs
@@ -61,6 +69,7 @@ jobs:
           python3 -X utf8 tools/ios/verify.py \
             --ipa "target/ios-dist/${ipa_name}" \
             --expected-version "$TARGET_VERSION" \
+            --require-release-target \
             --require-unsigned \
             --require-build-info > "$report"
           (
