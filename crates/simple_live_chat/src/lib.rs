@@ -5,6 +5,8 @@ mod avatar;
 mod client;
 pub mod douyin;
 mod douyu;
+mod emotes;
+pub use emotes::Emotes;
 mod huya;
 mod protocol;
 mod super_chat;
@@ -33,6 +35,7 @@ pub enum Placement {
 #[derive(Clone, PartialEq, Eq)]
 pub enum Message {
     Danmaku {
+        emotes: Emotes,
         placement: Placement,
         user: String,
         text: String,
@@ -128,6 +131,7 @@ pub struct Subscription {
 }
 
 struct Events {
+    renderer: Option<tokio::sync::mpsc::Sender<Message>>,
     messages: mpsc::SyncSender<Message>,
     state: watch::Sender<State>,
     dropped: Arc<AtomicU64>,
@@ -154,6 +158,17 @@ impl Events {
     }
 
     fn publish(&self, message: Message) {
+        if let Some(renderer) = &self.renderer {
+            if let Err(tokio::sync::mpsc::error::TrySendError::Full(_)) = renderer.try_send(message)
+            {
+                self.dropped.fetch_add(1, Ordering::Relaxed);
+            }
+            return;
+        }
+        self.deliver(message);
+    }
+
+    fn deliver(&self, message: Message) {
         match self.messages.try_send(message) {
             Ok(()) => self.notify(),
             Err(mpsc::TrySendError::Full(_)) => {
@@ -265,6 +280,7 @@ impl Chat {
         let dropped = Arc::new(AtomicU64::new(0));
         let wake = Arc::default();
         let events = Events {
+            renderer: None,
             messages: tx,
             state: status,
             dropped: dropped.clone(),

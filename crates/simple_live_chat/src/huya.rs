@@ -72,6 +72,7 @@ enum Field<'a> {
     Bytes(&'a [u8]),
     Record(&'a [u8]),
     List(&'a [u8]),
+    Map(&'a [u8]),
     End,
     Other,
 }
@@ -143,7 +144,7 @@ impl<'a> Reader<'a> {
                 if ty == 9 {
                     Field::List(&values[..values.len() - self.0.len()])
                 } else {
-                    Field::Other
+                    Field::Map(&values[..values.len() - self.0.len()])
                 }
             }
             10 => {
@@ -195,6 +196,9 @@ impl<'a> Reader<'a> {
     }
 }
 
+mod emoticons;
+pub(super) use emoticons::{emoticon_request, emoticons};
+
 fn message(uri: i64, body: &[u8]) -> Option<Message> {
     match uri {
         1400 => {
@@ -210,6 +214,7 @@ fn message(uri: i64, body: &[u8]) -> Option<Message> {
             let user = std::str::from_utf8(Reader(sender).bytes(2)?).ok()?;
             let content = std::str::from_utf8(Reader(body).bytes(3)?).ok()?;
             Some(Message::Danmaku {
+                emotes: Default::default(),
                 placement: crate::Placement::Scroll,
                 user: protocol::clean(user, 64)?,
                 text: protocol::clean(content, 256)?,
@@ -344,6 +349,7 @@ mod tests {
         receive(&push(7, &packet), |m| events.push(m)).unwrap();
         receive(&push(22, &batch), |m| events.push(m)).unwrap();
         let msg = Message::Danmaku {
+            emotes: Default::default(),
             placement: crate::Placement::Scroll,
             user: "n".into(),
             text: "hi".into(),

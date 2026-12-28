@@ -60,16 +60,25 @@ enum Push {
     Douyin,
 }
 
-pub(super) fn run(transport: Transport, events: Events, cancel: oneshot::Receiver<()>) {
+pub(super) fn run(transport: Transport, mut events: Events, cancel: oneshot::Receiver<()>) {
     let Ok(rt) = Builder::new_current_thread().enable_all().build() else {
         events.set_state(State::Failed(Error::Unavailable));
         return;
     };
     rt.block_on(until_cancelled(cancel, async {
-        let result = match transport {
-            Transport::Socket(room) => reconnect(room, &events).await,
-            Transport::DouyinFetch(guest) => douyin::follow(guest, &events).await,
-            Transport::DouyuHost(id, wire) => wire.run(id, &events).await,
+        let (send, receive) = tokio::sync::mpsc::channel(crate::QUEUE);
+        let source = crate::emotes::Source::new(&transport);
+        events.renderer = Some(send);
+        let connection = async {
+            match transport {
+                Transport::Socket(room) => reconnect(room, &events).await,
+                Transport::DouyinFetch(guest) => douyin::follow(guest, &events).await,
+                Transport::DouyuHost(id, wire) => wire.run(id, &events).await,
+            }
+        };
+        let result = tokio::select! {
+            result = connection => result,
+            _ = crate::emotes::render(source, &events, receive) => Err(Error::Unavailable),
         };
         if let Err(error) = result {
             events.set_state(State::Failed(error));
