@@ -15,6 +15,7 @@ NATIVE = runpy.run_path(str(Path(__file__).with_name("native.py")))
 checkout_git = NATIVE["checkout_git"]
 BUILD_INFO_NAME = NATIVE["BUILD_INFO"]
 GIT_SHA = NATIVE["GIT_SHA"]
+IOS_DEPLOYMENT_TARGET = NATIVE["IOS_DEPLOYMENT_TARGET"]
 
 APP_PREFIX = "Payload/Simple Live.app/"
 BUNDLE_ID = "com.simple-live.app"
@@ -76,9 +77,16 @@ def check_macho_arm64(data):
     raise ValueError(f"主可执行文件不是有效的 64 位 Mach-O：0x{magic_le:08x}")
 
 
-def check_plist(raw, expected_version=None):
+def check_plist(raw, expected_version=None, *, require_release_target=False):
     plist = plistlib.loads(raw)
     require(isinstance(plist, dict), "Info.plist 根节点必须为字典")
+    if require_release_target:
+        sdk = plist.get("DTSDKName")
+        match = re.fullmatch(r"iphoneos([0-9]+)(?:\.[0-9]+)*", sdk) if isinstance(sdk, str) else None
+        require(match and int(match[1]) >= 26, f"DTSDKName 必须为 iOS 26 或更高版本的真机 SDK：{sdk}")
+        minimum_os = plist.get("MinimumOSVersion")
+        require(minimum_os == IOS_DEPLOYMENT_TARGET,
+                f"MinimumOSVersion 不符：{minimum_os} != {IOS_DEPLOYMENT_TARGET}")
     bundle_id = plist.get("CFBundleIdentifier")
     require(bundle_id == BUNDLE_ID, f"Bundle ID 与正式包不符：{bundle_id}")
     executable = plist.get("CFBundleExecutable")
@@ -196,7 +204,8 @@ def check_licenses(archive, root):
     return {"files": len(names), "rust": count}
 
 
-def verify(ipa_path, expected_version=None, require_unsigned=False, require_build_info=False, root=ROOT):
+def verify(ipa_path, expected_version=None, require_unsigned=False, require_build_info=False, root=ROOT,
+           *, require_release_target=False):
     path = Path(ipa_path)
     require(path.is_file() and path.stat().st_size > 0, f"IPA 文件不存在或为空：{path}")
     with ZipFile(path) as archive:
@@ -208,7 +217,8 @@ def verify(ipa_path, expected_version=None, require_unsigned=False, require_buil
         exe_path = APP_PREFIX + EXECUTABLE
         require(plist_path in names, "IPA 缺少 Info.plist")
         require(exe_path in names, f"IPA 缺少主可执行文件：{EXECUTABLE}")
-        manifest = check_plist(archive.read(plist_path), expected_version=expected_version)
+        manifest = check_plist(archive.read(plist_path), expected_version=expected_version,
+                               require_release_target=require_release_target)
         macho = check_macho_arm64(archive.read(exe_path))
         provenance = check_build_info(archive, root)
         if require_build_info:
@@ -232,6 +242,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ipa", type=Path, required=True)
     parser.add_argument("--expected-version")
+    parser.add_argument("--require-release-target", action="store_true",
+                        help=f"要求使用 iOS 26 或更高版本的真机 SDK，最低系统为 iOS {IOS_DEPLOYMENT_TARGET}")
     parser.add_argument("--require-unsigned", action="store_true")
     parser.add_argument("--require-build-info", action="store_true")
     args = parser.parse_args()
@@ -239,6 +251,7 @@ def main():
         report = verify(
             args.ipa,
             expected_version=args.expected_version,
+            require_release_target=args.require_release_target,
             require_unsigned=args.require_unsigned,
             require_build_info=args.require_build_info,
         )
